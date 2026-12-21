@@ -1,105 +1,128 @@
 import os
 import pickle
 
-import numpy as np
+import pandas as pd
 from flask import Flask, jsonify, render_template, request
 
 app = Flask(__name__)
 
-MODEL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "DecionTree.pkl")
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+MODEL_PATH = os.path.join(BASE_DIR, "DicionTree.pkl")
+
+with open(MODEL_PATH, "rb") as f:
+    model = pickle.load(f)
+
+# Column order the model was trained on (read from the model itself).
+FEATURE_ORDER = list(model.feature_names_in_)
 
 # ---------------------------------------------------------------------------
-# OPTIONAL: define your inputs manually (recommended for nicer labels).
-# Order MUST match the column order used when you trained the model.
-# Leave as [] to auto-detect from the model.
-# Example:
-# FEATURES = [
-#     {"name": "area", "label": "Area (sq ft)", "default": 1500},
-#     {"name": "bedrooms", "label": "Bedrooms", "default": 3},
-#     {"name": "bathrooms", "label": "Bathrooms", "default": 2},
-# ]
+# Categorical encodings.
+# The tree only sees numbers, so these must match the encoding used in training
+# (alphabetical label encoding: the default of LabelEncoder / OrdinalEncoder).
+# If your training notebook used a different order, change the numbers here.
 # ---------------------------------------------------------------------------
-FEATURES = []
+GENDER = {"female": 0, "male": 1}
+EDUCATION = {"Associate": 0, "Bachelor": 1, "Doctorate": 2, "High School": 3, "Master": 4}
+HOME = {"MORTGAGE": 0, "OTHER": 1, "OWN": 2, "RENT": 3}
+INTENT = {
+    "DEBTCONSOLIDATION": 0,
+    "EDUCATION": 1,
+    "HOMEIMPROVEMENT": 2,
+    "MEDICAL": 3,
+    "PERSONAL": 4,
+    "VENTURE": 5,
+}
+DEFAULTS = {"No": 0, "Yes": 1}
 
-APP_TITLE = "House Price Predictor"
-APP_SUBTITLE = "Enter the details below and get an instant estimate."
-RESULT_LABEL = "Predicted Value"
-CURRENCY_PREFIX = "₹"  # set to "" if the output is not money
+# Label shown in the form -> value stored in the encoding dict above.
+CHOICES = {
+    "person_gender": [("Female", "female"), ("Male", "male")],
+    "person_education": [
+        ("High School", "High School"),
+        ("Associate", "Associate"),
+        ("Bachelor", "Bachelor"),
+        ("Master", "Master"),
+        ("Doctorate", "Doctorate"),
+    ],
+    "person_home_ownership": [
+        ("Rent", "RENT"),
+        ("Mortgage", "MORTGAGE"),
+        ("Own", "OWN"),
+        ("Other", "OTHER"),
+    ],
+    "loan_intent": [
+        ("Personal", "PERSONAL"),
+        ("Education", "EDUCATION"),
+        ("Medical", "MEDICAL"),
+        ("Venture / Business", "VENTURE"),
+        ("Home improvement", "HOMEIMPROVEMENT"),
+        ("Debt consolidation", "DEBTCONSOLIDATION"),
+    ],
+    "previous_loan_defaults_on_file": [("No", "No"), ("Yes", "Yes")],
+}
 
+ENCODERS = {
+    "person_gender": GENDER,
+    "person_education": EDUCATION,
+    "person_home_ownership": HOME,
+    "loan_intent": INTENT,
+    "previous_loan_defaults_on_file": DEFAULTS,
+}
 
-def load_model(path):
-    try:
-        import joblib
-        return joblib.load(path)
-    except Exception:
-        with open(path, "rb") as f:
-            return pickle.load(f)
-
-
-model = load_model(MODEL_PATH)
-
-
-def build_features():
-    """Use manual FEATURES if given, otherwise infer from the model."""
-    if FEATURES:
-        return FEATURES
-    names = getattr(model, "feature_names_in_", None)
-    if names is not None:
-        return [
-            {"name": str(n), "label": str(n).replace("_", " ").title(), "default": ""}
-            for n in names
-        ]
-    n = getattr(model, "n_features_in_", None)
-    if n is None:
-        coef = getattr(model, "coef_", None)
-        n = int(np.atleast_2d(coef).shape[1]) if coef is not None else 1
-    return [
-        {"name": f"feature_{i + 1}", "label": f"Feature {i + 1}", "default": ""}
-        for i in range(n)
-    ]
-
-
-FEATURE_LIST = build_features()
+NUMERIC = [
+    "person_age",
+    "person_income",
+    "person_emp_exp",
+    "loan_amnt",
+    "loan_int_rate",
+    "cb_person_cred_hist_length",
+    "credit_score",
+]
 
 
 @app.route("/")
 def home():
-    return render_template(
-        "index.html",
-        features=FEATURE_LIST,
-        title=APP_TITLE,
-        subtitle=APP_SUBTITLE,
-        result_label=RESULT_LABEL,
-        currency=CURRENCY_PREFIX,
-    )
+    return render_template("index.html", choices=CHOICES)
 
 
 @app.route("/predict", methods=["POST"])
 def predict():
-    try:
-        data = request.get_json(silent=True) or request.form
-        values = [float(data.get(f["name"], "")) for f in FEATURE_LIST]
-    except (TypeError, ValueError):
-        return jsonify(error="Please fill in every field with a valid number."), 400
+    data = request.get_json(silent=True) or request.form
 
     try:
-        X = np.array(values, dtype=float).reshape(1, -1)
-        names = getattr(model, "feature_names_in_", None)
-        if names is not None:
-            import pandas as pd
-            X = pd.DataFrame(X, columns=list(names))
-        pred = model.predict(X)
-        value = pred[0]
-        if isinstance(value, (np.generic,)):
-            value = value.item()
-        return jsonify(prediction=value)
-    except Exception as exc:
+        row = {}
+        for col in NUMERIC:
+            row[col] = float(data.get(col, ""))
+        for col, enc in ENCODERS.items():
+            row[col] = enc[data.get(col, "")]
+    except (ValueError, KeyError, TypeError):
+        return jsonify(error="Please fill in every field with valid values."), 400
+
+    if row["person_income"] <= 0:
+        return jsonify(error="Annual income must be greater than zero."), 400
+
+    # Derived feature: loan amount as a share of annual income.
+    row["loan_percent_income"] = round(row["loan_amnt"] / row["person_income"], 2)
+
+    try:
+        X = pd.DataFrame([row])[FEATURE_ORDER]
+        approved = int(model.predict(X)[0]) == 1
+        return jsonify(
+            approved=approved,
+            loan_percent_income=row["loan_percent_income"],
+        )
+    except Exception as exc:  # pragma: no cover
         return jsonify(error=f"Prediction failed: {exc}"), 500
 
 
 @app.route("/health")
 def health():
     return jsonify(status="ok")
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", 5000))
+    app.run(host="0.0.0.0", port=port, debug=False)
 
 
 if __name__ == "__main__":
