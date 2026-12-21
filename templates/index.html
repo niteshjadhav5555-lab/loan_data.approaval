@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Poppins', sans-serif;
+      min-height: 100vh;
+      display: flex; align-items: center; justify-content: center;
+      padding: 24px;
+      background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 50%, #ec4899 100%);
+      background-attachment: fixed;
+    }
+    .card {
+      width: 100%; max-width: 560px;
+      background: rgba(255,255,255,.96);
+      border-radius: 24px;
+      padding: 36px 32px;
+      box-shadow: 0 25px 60px rgba(0,0,0,.25);
+      animation: rise .6s ease;
+    }
+    @keyframes rise { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
+    .icon {
+      width: 64px; height: 64px; border-radius: 18px; margin: 0 auto 16px;
+      background: linear-gradient(135deg, #4f46e5, #ec4899);
+      display: flex; align-items: center; justify-content: center; font-size: 32px;
+    }
+    h1 { text-align: center; font-size: 1.6rem; color: #1e1b4b; }
+    .sub { text-align: center; color: #6b7280; font-size: .92rem; margin: 6px 0 26px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .field label { display: block; font-size: .8rem; font-weight: 500; color: #374151; margin-bottom: 6px; }
+    .field input {
+      width: 100%; padding: 12px 14px; font: inherit; font-size: .95rem;
+      border: 2px solid #e5e7eb; border-radius: 12px; background: #f9fafb;
+      transition: border-color .2s, box-shadow .2s, background .2s;
+    }
+    .field input:focus {
+      outline: none; border-color: #7c3aed; background: #fff;
+      box-shadow: 0 0 0 4px rgba(124,58,237,.15);
+    }
+    button {
+      margin-top: 24px; width: 100%; padding: 14px; border: 0; border-radius: 14px;
+      font: inherit; font-weight: 600; font-size: 1rem; color: #fff; cursor: pointer;
+      background: linear-gradient(135deg, #4f46e5, #7c3aed);
+      transition: transform .15s, box-shadow .15s, opacity .2s;
+      box-shadow: 0 10px 25px rgba(79,70,229,.4);
+    }
+    button:hover { transform: translateY(-2px); }
+    button:disabled { opacity: .6; cursor: wait; transform: none; }
+    .result {
+      margin-top: 22px; padding: 20px; border-radius: 16px; text-align: center;
+      display: none; animation: rise .4s ease;
+    }
+    .result.ok { display: block; background: linear-gradient(135deg, #ecfdf5, #d1fae5); border: 1px solid #6ee7b7; }
+    .result.err { display: block; background: #fef2f2; border: 1px solid #fca5a5; color: #b91c1c; font-size: .9rem; }
+    .result small { color: #065f46; font-weight: 500; letter-spacing: .04em; text-transform: uppercase; font-size: .75rem; }
+    .result .value { font-size: 2rem; font-weight: 700; color: #064e3b; margin-top: 4px; word-break: break-all; }
+    footer { text-align: center; margin-top: 20px; font-size: .75rem; color: #9ca3af; }
+    @media (max-width: 480px) { .grid { grid-template-columns: 1fr; } .card { padding: 28px 20px; } }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="icon">🏠</div>
+    <h1>{{ title }}</h1>
+    <p class="sub">{{ subtitle }}</p>
+
+    <form id="form" autocomplete="off">
+      <div class="grid">
+        {% for f in features %}
+        <div class="field">
+          <label for="{{ f.name }}">{{ f.label }}</label>
+          <input type="number" step="any" id="{{ f.name }}" name="{{ f.name }}"
+                 value="{{ f.default }}" placeholder="Enter value" required>
+        </div>
+        {% endfor %}
+      </div>
+      <button type="submit" id="btn">Predict</button>
+    </form>
+
+    <div id="result" class="result"></div>
+    <footer>Powered by a Linear Regression model · Flask</footer>
+  </div>
+
+  <script>
+    const form = document.getElementById('form');
+    const btn = document.getElementById('btn');
+    const box = document.getElementById('result');
+    const currency = {{ currency|tojson }};
+    const label = {{ result_label|tojson }};
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      btn.disabled = true; btn.textContent = 'Predicting…';
+      box.className = 'result';
+      const payload = Object.fromEntries(new FormData(form).entries());
+      try {
+        const res = await fetch('/predict', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Something went wrong');
+        let v = data.prediction;
+        if (typeof v === 'number') {
+          v = currency + v.toLocaleString(undefined, { maximumFractionDigits: 2 });
+        }
+        box.className = 'result ok';
+        box.innerHTML = `<small>${label}</small><div class="value">${v}</div>`;
+      } catch (err) {
+        box.className = 'result err';
+        box.textContent = err.message;
+      } finally {
+        btn.disabled = false; btn.textContent = 'Predict';
+      }
+    });
+  </script>
+</body>
+</html>
