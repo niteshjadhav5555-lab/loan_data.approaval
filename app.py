@@ -6,7 +6,7 @@ from flask import Flask, jsonify, render_template, request
 
 app = Flask(__name__)
 
-MODEL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "linear.pkl")
+MODEL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "DecionTree.pkl")
 
 # ---------------------------------------------------------------------------
 # OPTIONAL: define your inputs manually (recommended for nicer labels).
