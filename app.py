@@ -7,7 +7,7 @@ from flask import Flask, jsonify, render_template, request
 app = Flask(__name__)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-MODEL_PATH = os.path.join(BASE_DIR, "DicionTree.pkl")
+MODEL_PATH = os.path.join(BASE_DIR, "DecionTree.pkl")
 
 with open(MODEL_PATH, "rb") as f:
     model = pickle.load(f)
